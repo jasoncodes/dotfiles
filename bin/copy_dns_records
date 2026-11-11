@@ -33,7 +33,6 @@ while [ $# -gt 0 ]; do
 			;;
 		--source-ns)
 			SRC_NS="$2"
-			SRC_NS_DIG="@$2"
 			shift 2
 			;;
 		--dest)
@@ -109,9 +108,11 @@ trap '{ rm -rf "$WORK_DIR"; }' EXIT
 CACHE_FILE_SRC="$WORK_DIR/cache_response_src.txt"
 CACHE_FILE_DST="$WORK_DIR/cache_response_dst.txt"
 
+source_args=()
+[ -z "$SRC_NS" ] || source_args+=("@$SRC_NS")
 for TYPE in $TYPES
 do
-	dig +noall +nottlid +answer -t "$TYPE" "$SRC" $SRC_NS_DIG | sed -r 's/^\S+\s+//' | egrep -v '^IN\s+CNAME\s+' | sort >> "$CACHE_FILE_SRC"
+	dig +noall +nottlid +answer -t "$TYPE" "$SRC" "${source_args[@]}" | sed -r 's/^\S+\s+//' | egrep -v '^IN\s+CNAME\s+' | sort >> "$CACHE_FILE_SRC"
 	[[ ${PIPESTATUS[0]} == 0 ]]
 	dig +noall +nottlid +answer -t "$TYPE" "$DST" @"$SERVER" | sed -r 's/^\S+\s+//' | sort >> "$CACHE_FILE_DST"
 	[[ ${PIPESTATUS[0]} == 0 ]]
