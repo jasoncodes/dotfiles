@@ -108,14 +108,35 @@ trap '{ rm -rf "$WORK_DIR"; }' EXIT
 CACHE_FILE_SRC="$WORK_DIR/cache_response_src.txt"
 CACHE_FILE_DST="$WORK_DIR/cache_response_dst.txt"
 
+# dig can print retry diagnostics to stdout and still return a DNS reply.
+# Require a usable reply before treating an empty answer as an empty RRset.
+query_records() {
+	local response status
+	if ! response=$(dig +noall +comments +answer "$@"); then
+		printf '%s: DNS query failed (%s)\n%s\n' "$SELF_NAME" "$*" "$response" >&2
+		return 1
+	fi
+
+	status=$(awk '/^;; ->>HEADER<<-/ { sub(/^.*status: /, ""); sub(/,.*/, ""); print; exit }' <<< "$response")
+	case "$status" in
+		NOERROR|NXDOMAIN) ;;
+		*)
+			printf '%s: DNS query failed (%s): %s\n' "$SELF_NAME" "$*" "${status:-no DNS reply}" >&2
+			return 1
+			;;
+	esac
+
+	awk '$0 !~ /^[[:space:]]*;/ && NF >= 5 && $2 ~ /^[0-9]+$/ && $3 == "IN"' <<< "$response"
+}
+
 source_args=()
 [ -z "$SRC_NS" ] || source_args+=("@$SRC_NS")
 for TYPE in $TYPES
 do
-	dig +noall +nottlid +answer -t "$TYPE" "$SRC" "${source_args[@]}" | sed -r 's/^\S+\s+//' | egrep -v '^IN\s+CNAME\s+' | sort >> "$CACHE_FILE_SRC"
-	[[ ${PIPESTATUS[0]} == 0 ]]
-	dig +noall +nottlid +answer -t "$TYPE" "$DST" @"$SERVER" | sed -r 's/^\S+\s+//' | sort >> "$CACHE_FILE_DST"
-	[[ ${PIPESTATUS[0]} == 0 ]]
+	SOURCE_ANSWER=$(query_records -t "$TYPE" "$SRC" "${source_args[@]}")
+	DEST_ANSWER=$(query_records -t "$TYPE" "$DST" "@$SERVER")
+	awk 'NF && $4 != "CNAME" { sub(/^[^[:space:]]+[[:space:]]+[0-9]+[[:space:]]+/, ""); print }' <<< "$SOURCE_ANSWER" | sort >> "$CACHE_FILE_SRC"
+	awk 'NF { sub(/^[^[:space:]]+[[:space:]]+[0-9]+[[:space:]]+/, ""); print }' <<< "$DEST_ANSWER" | sort >> "$CACHE_FILE_DST"
 done
 
 if ! cmp -s "$CACHE_FILE_SRC" "$CACHE_FILE_DST"
@@ -150,7 +171,7 @@ then
 		
 		for TYPE in $TYPES
 		do
-			dig +noall +answer -t "$TYPE" "$SRC" @"$SRC_NS" >> $SRC_RECORDS
+			query_records -t "$TYPE" "$SRC" "@$SRC_NS" >> "$SRC_RECORDS"
 		done
 		
 		if [ "`cat "$SRC_RECORDS" | egrep "^$SRC_REGEX" | wc -l`" -gt 0 ]
@@ -179,10 +200,12 @@ then
 			exit 1
 		fi
 		if [[ "$VAL_TYPE" == "CNAME" ]]; then
-			dig +noall +answer -t $TYPE $VALUE | while read _ TTL IN VAL_TYPE VALUE
+			CNAME_ANSWER=$(query_records -t "$TYPE" "$VALUE")
+			while read -r _ TTL IN VAL_TYPE VALUE
 			do
+				[ -n "$VAL_TYPE" ] || continue
 				echo "update add $DST $TTL $IN $VAL_TYPE $VALUE" >> "$NSUPDATE_SCRIPT"
-			done
+			done <<< "$CNAME_ANSWER"
 		else
 			echo "update add $DST $TTL $IN $VAL_TYPE $VALUE" >> "$NSUPDATE_SCRIPT"
 		fi
