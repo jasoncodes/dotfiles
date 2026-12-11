@@ -1,0 +1,33 @@
+#!/usr/bin/env perl
+use strict;
+use warnings;
+
+my %modes = (
+    alpha => ['ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789', 32],
+    hex => ['0123456789abcdef', 32],
+    num => ['0123456789', 8],
+);
+my $usage = "Usage: rand [alpha|hex|num] [positive length]\n";
+die $usage if @ARGV > 2;
+my $mode = @ARGV ? shift @ARGV : 'alpha';
+die $usage unless exists $modes{$mode};
+die $usage if @ARGV && $ARGV[0] !~ /\A0*[1-9][0-9]*\z/;
+my ($alphabet, $default_length) = @{$modes{$mode}};
+my $length = @ARGV ? $ARGV[0] : $default_length;
+my $size = length $alphabet;
+my $limit = 256 - (256 % $size);
+
+open my $random, '<:raw', '/dev/urandom' or die "Cannot open random source: $!\n";
+my $result = '';
+while (length($result) < $length) {
+    my $count = read $random, my $bytes, 256;
+    die "Cannot read random source: $!\n" unless defined $count;
+    die "Random source reached EOF\n" unless $count;
+    for my $byte (unpack 'C*', $bytes) {
+        # Reject the uneven tail so every character is equally likely.
+        next if $byte >= $limit;
+        $result .= substr($alphabet, $byte % $size, 1);
+        last if length($result) >= $length;
+    }
+}
+print "$result\n" or die "Cannot write output: $!\n";
