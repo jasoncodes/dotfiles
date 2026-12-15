@@ -333,9 +333,9 @@ gdts() {
 _gbr() {
   local CMD="$1"
   shift
-  local LOCAL_HEAD="${1:-HEAD}"
+  local LOCAL_HEAD="$1"
   shift
-  local REMOTE_HEAD="${1:-"@{u}"}"
+  local REMOTE_HEAD="$1"
   shift
 
   (
@@ -391,7 +391,13 @@ gbrl() {
 }
 
 # git branch rebased diff
-alias gbrd='_gbr _gbr_diff'
+gbrd() {
+  local local_head="${1:-HEAD}"
+  local remote_head="${2:-@{u}}"
+  shift "$(( $# < 2 ? $# : 2 ))"
+
+  _gbr _gbr_diff "$local_head" "$remote_head" "$@"
+}
 
 alias grs='git rebase --show-current-patch'
 
