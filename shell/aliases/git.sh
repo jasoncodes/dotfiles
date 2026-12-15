@@ -392,9 +392,17 @@ gbrl() {
 
 # git branch rebased diff
 gbrd() {
-  local local_head="${1:-HEAD}"
-  local remote_head="${2:-@{u}}"
-  shift "$(( $# < 2 ? $# : 2 ))"
+  local local_head=HEAD
+  local remote_head='@{u}'
+
+  if [[ $# -ge 2 && "$1" != -* && "$2" != -* ]]; then
+    local_head="${1:-$local_head}"
+    remote_head="${2:-$remote_head}"
+    shift 2
+  elif [[ $# -gt 0 && "$1" != -* ]]; then
+    remote_head="${1:-$remote_head}"
+    shift
+  fi
 
   _gbr _gbr_diff "$local_head" "$remote_head" "$@"
 }
