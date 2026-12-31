@@ -95,7 +95,15 @@ pager() {
       ;;
   esac
 
-  diff-highlight | ${PAGER:-less}
+  local -a pager_command
+  set -f
+  pager_command=(${PAGER:-less -R})
+  set +f
+  local patch_header='^((diff|---|\*\*\*|Index:)[[:space:]]|From [0-9a-f]{40,} )'
+  if [[ ${pager_command[0]##*/} == less && $plain =~ $patch_header ]]; then
+    pager_command+=(-+S)
+  fi
+  diff-highlight | "${pager_command[@]}"
 }
 
 case "$mode" in
